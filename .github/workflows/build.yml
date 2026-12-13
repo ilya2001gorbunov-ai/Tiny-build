@@ -1,0 +1,44 @@
+name: Build Android APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack project
+        run: unzip -q -o cozy_project.zip -d game
+      - name: Setup Godot for Android
+        shell: bash
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates ~/.config/godot
+          if [ "$HOME" != "/root" ]; then cp -r /root/.local/share/godot/export_templates/4.3.stable ~/.local/share/godot/export_templates/; fi
+          SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}
+          JAVA=$(dirname $(dirname $(readlink -f $(which javac))))
+          echo "SDK=$SDK JAVA=$JAVA"
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore /tmp/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          for f in editor_settings-4.tres editor_settings-4.3.tres; do
+          cat > ~/.config/godot/$f <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path⁷ = "$SDK"
+          export/android/java_sdk_path = "$JAVA"
+          export/android/debug_keystore = "/tmp/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          SETTINGS
+          done
+      - name: Build APK
+        shell: bash
+        run: |
+          cd game
+          mkdir -p build
+          godot --headless --import || true
+          godot --headless --export-debug "Android" build/cozy-builder.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cozy-builder-apk
+          path: game/build/cozy-builder.apk
